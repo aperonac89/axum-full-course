@@ -1,8 +1,15 @@
 mod lesson1;
 mod lesson2;
 mod lesson3;
+mod lesson4;
+mod lesson5;
+mod lesson6;
+mod lesson7;
 
-use crate::{lesson1::hand_built, lesson2::custom_type, lesson3::stamped_headers};
+use crate::{
+    lesson1::hand_built, lesson2::custom_type, lesson3::stamped_headers, lesson4::etched_cookies,
+    lesson5::negotiate, lesson6::download, lesson7::response_kit,
+};
 use axum::{Router, response::Json, routing::get};
 
 #[tokio::main]
@@ -16,7 +23,11 @@ async fn main() {
         .route("/", get(dashboard))
         .route("/built", get(hand_built))
         .route("/version/{name}", get(custom_type))
-        .route("/stamped", get(stamped_headers));
+        .route("/stamped", get(stamped_headers))
+        .route("/cookies", get(etched_cookies))
+        .route("/negotiate", get(negotiate))
+        .route("/download/{filename}", get(download))
+        .route("/response-kit", get(response_kit));
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
