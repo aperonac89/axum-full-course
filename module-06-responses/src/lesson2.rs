@@ -7,8 +7,8 @@ use serde::Serialize;
 
 #[derive(Serialize)]
 pub struct ApiPayload {
-    served_to: String,
-    payload_len: usize,
+    pub served_to: String,
+    pub payload_len: usize,
 }
 
 impl ApiPayload {

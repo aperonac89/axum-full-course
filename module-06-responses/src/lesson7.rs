@@ -1,5 +1,8 @@
-use axum::{http::StatusCode, response::Json};
+use axum::{extract::Path, http::StatusCode, response::Json};
 use serde::Serialize;
+
+use crate::lesson2::ApiPayload;
+use crate::lesson8::Created;
 
 #[derive(Serialize)]
 pub struct KitRow {
@@ -69,4 +72,14 @@ pub async fn response_kit() -> Json<Vec<KitRow>> {
             "whatever you write (Lesson 9)",
         ),
     ])
+}
+
+pub async fn create_with_location(Path(id): Path<u32>) -> Created<ApiPayload> {
+    Created {
+        location: format!("/items/{id}"),
+        body: ApiPayload {
+            served_to: format!("item-{id}"),
+            payload_len: 0,
+        },
+    }
 }
