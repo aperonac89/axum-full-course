@@ -1,6 +1,6 @@
 use axum::{
     http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Json, Response},
+    response::{IntoResponse, IntoResponseParts, Json, Response, ResponseParts},
 };
 use serde::Serialize;
 
@@ -27,12 +27,17 @@ impl<T: Serialize> IntoResponse for Created<T> {
 
 pub struct ApiEnvelope<T> {
     data: T,
+    page: Option<u32>,
+    total: Option<u32>,
 }
 
 #[derive(Serialize)]
 pub struct Meta {
     module: u8,
     api_version: &'static str,
+    // Exercise 2
+    page: Option<u32>,
+    total: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -48,16 +53,23 @@ impl<T: Serialize> IntoResponse for ApiEnvelope<T> {
             meta: Meta {
                 module: 6,
                 api_version: "v1",
+                page: self.page,
+                total: self.total,
             },
         };
         ([("x-api-version", "v1")], Json(body)).into_response()
     }
 }
 
-pub async fn envelop_demo() -> ApiEnvelope<Vec<&'static str>> {
-    ApiEnvelope {
-        data: vec!["extractors", "responses", "state"],
-    }
+pub async fn envelop_demo() -> (Etag, ApiEnvelope<Vec<&'static str>>) {
+    (
+        Etag("envelop-v1".into()),
+        ApiEnvelope {
+            data: vec!["extractors", "responses", "state"],
+            page: Some(1),
+            total: Some(10),
+        },
+    )
 }
 
 pub struct Csv(Vec<Vec<String>>);
@@ -91,4 +103,26 @@ pub async fn csv_report() -> Csv {
         vec!["5".into(), "extractors".into()],
         vec!["6".into(), "responses".into()],
     ])
+}
+
+// Exercise 3
+pub struct Etag(pub String);
+
+impl IntoResponseParts for Etag {
+    type Error = (StatusCode, &'static str);
+
+    fn into_response_parts(self, mut res: ResponseParts) -> Result<ResponseParts, Self::Error> {
+        if self.0.contains('"') {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "etag must not contain quotation marks",
+            ));
+        }
+
+        let value = HeaderValue::from_str(&format!("\"{}\"", self.0))
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "invalid etag value"))?;
+
+        res.headers_mut().insert(header::ETAG, value);
+        Ok(res)
+    }
 }

@@ -1,4 +1,4 @@
-use axum::{extract::Path, http::StatusCode, response::Json};
+use axum::{extract::Path, response::Json};
 use serde::Serialize;
 
 use crate::lesson2::ApiPayload;
