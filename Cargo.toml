@@ -6,7 +6,7 @@ members = [
     "module-03-handler-responses",
     "module-04-routing",
     "module-05-extractors",
-    "module-06-responses",
+    "module-06-responses", "module-07-state",
 ]
 
 [workspace.dependencies]
