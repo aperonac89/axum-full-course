@@ -2,7 +2,11 @@ mod config;
 mod handlers;
 
 use crate::config::{AppState, production_state};
-use crate::handlers::{create_todo, increment_counter, list_todos, read_counter};
+use crate::handlers::{
+    config_only, count_hit, create_todo, delete_todo, extension_value, greet_in_language,
+    greet_with, increment_counter, list_todos, now_from_clock, read_counter, read_journal,
+    read_todo, write_journal,
+};
 use axum::{Router, response::Json, routing::get};
 
 #[tokio::main]
@@ -28,14 +32,14 @@ fn build_app(state: AppState) -> Router {
         .route("/", get(dashboard))
         .route("/counter", get(read_counter).post(increment_counter))
         .route("/todos", get(list_todos).post(create_todo))
-        // .route("/todos/{id}", get(read_todo).delete(delete_todo))
-        // .route("/config", get(config_only))
-        // .route("/greet/{name}", get(greet_with))
-        // .route("/extension", get(extension_value))
-        // .route("/hits", get(count_hit))
-        // .route("/now", get(now_from_clock))
-        // .route("/journal", get(read_journal).post(write_journal))
-        // .route("/greet/{lang}/{name}", get(greet_in_language))
+        .route("/todos/{id}", get(read_todo).delete(delete_todo))
+        .route("/config", get(config_only))
+        .route("/greet/{name}", get(greet_with))
+        .route("/extension", get(extension_value))
+        .route("/hits", get(count_hit))
+        .route("/now", get(now_from_clock))
+        .route("/journal", get(read_journal).post(write_journal))
+        .route("/greet/{lang}/{name}", get(greet_in_language))
         // .route("/whoami", get(whoami))
         // .merge(admin_routes())
         // .layer(Extension(SharedLeftRight { who: "the lesson-6 layer".into() }))

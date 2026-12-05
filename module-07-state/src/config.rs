@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicU64};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
 #[derive(Clone)]
@@ -8,7 +9,7 @@ pub struct Config {
     pub max_todos: u32,
 }
 
-trait Greeter: Send + Sync {
+pub trait Greeter: Send + Sync {
     fn greet(&self, name: &str) -> String;
 }
 
@@ -41,10 +42,10 @@ pub struct AppState {
     pub config: Config,
     pub greeter: Arc<dyn Greeter>,
     pub hits: Arc<AtomicU64>,
-    // pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn Clock>,
     pub journal: Arc<tokio::sync::Mutex<Vec<String>>>,
     pub greeters: Arc<HashMap<&'static str, Arc<dyn Greeter>>>,
-    // pub users: Arc<UserDirectory>,
+    pub users: Arc<UserDirectory>,
 }
 
 pub fn production_state() -> AppState {
@@ -65,9 +66,37 @@ pub fn production_state() -> AppState {
         },
         greeter: Arc::new(EnglishGreeter),
         hits: Arc::new(AtomicU64::new(0)),
-        // clock: Arc::new(SystemClock),
+        clock: Arc::new(SystemClock),
         journal: Arc::new(tokio::sync::Mutex::new(Vec::new())),
         greeters: Arc::new(greeters),
-        // users: Arc::new(UserDirectory::Demo)
+        users: Arc::new(UserDirectory::Demo),
+    }
+}
+
+pub trait Clock: Send + Sync {
+    fn now_epoch(&self) -> u64;
+}
+
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_epoch(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+}
+
+// Lesson 8
+pub struct UserDirectory {
+    pub roles: HashMap<&'static str, &'static str>,
+}
+
+impl UserDirectory {
+    pub fn demo() -> Self {
+        Self {
+            roles: HashMap::from([("asha", "admin"), ("ravi", "reader")]),
+        }
     }
 }
