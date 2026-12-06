@@ -9,11 +9,12 @@ use axum::{
 
 #[tokio::main]
 async fn main() {
-    let app: Router = Router::new().route("/", get(handlers::dashboard));
-    // .route("/notes/{id}", get(read_note))
-    // .route("/divide", post(divide))
-    // .route("/give-up", post(give_up))
-    // .route("/strict-echo", post(strict_echo))
+    let app: Router = Router::new()
+        .route("/", get(handlers::dashboard))
+        .route("/notes/{id}", get(handlers::read_notes))
+        .route("/divide", post(handlers::divide))
+        .route("/give-up", post(handlers::give_up))
+        .route("/strict-echo", post(handlers::strict_echo));
     // ---- Lesson 7: more conversions ---------------------------------
     // .route("/parse/{text}", get(parse_number))
     // .route("/read-file/{name}", get(read_file))

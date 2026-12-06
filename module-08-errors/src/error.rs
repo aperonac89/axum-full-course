@@ -13,7 +13,7 @@ pub struct ErrorInfo {
 }
 
 #[derive(Error, Debug)]
-enum AppError {
+pub enum AppError {
     /// The row was not there;
     #[error("resource {0} not found")]
     NotFound(u64),
@@ -41,7 +41,7 @@ enum AppError {
 }
 
 impl AppError {
-    fn status_and_type(&self) -> (StatusCode, &'static str) {
+    pub fn status_and_type(&self) -> (StatusCode, &'static str) {
         match self {
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "resource-not-found"),
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "invalid-request"),
@@ -109,10 +109,6 @@ impl IntoResponse for AppError {
     }
 }
 
-pub type ApiStatus<T> = Result<T, AppError>;
+pub type ApiResult<T> = Result<T, AppError>;
 // End of lesson 1
 // We also include ErrorInfo from lesson 8 to make it pass and test it
-
-// Lesson 2
-
-// End of Lesson 2
