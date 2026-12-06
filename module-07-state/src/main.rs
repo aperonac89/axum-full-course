@@ -3,11 +3,16 @@ mod handlers;
 
 use crate::config::{AppState, production_state};
 use crate::handlers::{
-    config_only, count_hit, create_todo, delete_todo, extension_value, greet_in_language,
-    greet_with, increment_counter, list_todos, now_from_clock, read_counter, read_journal,
-    read_todo, write_journal,
+    SharedLeftRight, admin_routes, config_only, count_hit, create_todo, delete_todo,
+    extension_value, greet_in_language, greet_with, increment_counter, list_todos, now_from_clock,
+    read_counter, read_journal, read_todo, reset_counter, whoami, write_journal,
 };
-use axum::{Router, response::Json, routing::get};
+use axum::{
+    Router,
+    extract::Extension,
+    response::Json,
+    routing::{get, post},
+};
 
 #[tokio::main]
 async fn main() {
@@ -40,9 +45,12 @@ fn build_app(state: AppState) -> Router {
         .route("/now", get(now_from_clock))
         .route("/journal", get(read_journal).post(write_journal))
         .route("/greet/{lang}/{name}", get(greet_in_language))
-        // .route("/whoami", get(whoami))
-        // .merge(admin_routes())
-        // .layer(Extension(SharedLeftRight { who: "the lesson-6 layer".into() }))
+        .route("/whoami", get(whoami))
+        .merge(admin_routes())
+        .route("/counter/reset", post(reset_counter))
+        .layer(Extension(SharedLeftRight {
+            who: "the lesson-6 layer".into(),
+        }))
         .with_state(state)
 }
 

@@ -1,8 +1,10 @@
-use crate::config::{AppState, Clock, Config, UserDirectory};
+use crate::config::{AppState, Clock, Config, DbState, UserDirectory};
 use axum::{
+    Router,
     extract::{Extension, FromRef, FromRequestParts, Path, State},
     http::StatusCode,
     response::{IntoResponse, Json, Response},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, atomic::Ordering};
@@ -31,7 +33,7 @@ pub struct TodoOut {
     title: String,
 }
 
-pub async fn list_todos(State(state): State<AppState>) -> Json<Vec<TodoOut>> {
+pub async fn list_todos(State(state): State<DbState>) -> Json<Vec<TodoOut>> {
     let todos = state.todos.read().await;
     let mut list: Vec<TodoOut> = todos
         .iter()
@@ -45,7 +47,8 @@ pub async fn list_todos(State(state): State<AppState>) -> Json<Vec<TodoOut>> {
 }
 
 pub async fn create_todo(
-    State(state): State<AppState>,
+    State(state): State<DbState>,
+    State(config): State<Config>,
     Json(todo): Json<TodoIn>,
 ) -> (StatusCode, Json<TodoOut>) {
     if todo.title.trim().is_empty() {
@@ -62,12 +65,12 @@ pub async fn create_todo(
 
     // Preguntar porque se usa copied??
     let next_id = todos.keys().max().copied().unwrap_or(0) + 1;
-    if next_id > state.config.max_todos {
+    if next_id > config.max_todos {
         return (
             StatusCode::INSUFFICIENT_STORAGE,
             Json(TodoOut {
                 id: next_id,
-                title: format!("The todos limit is {}", state.config.max_todos),
+                title: format!("The todos limit is {}", config.max_todos),
             }),
         );
     }
@@ -83,7 +86,7 @@ pub async fn create_todo(
 }
 
 pub async fn read_todo(
-    State(state): State<AppState>,
+    State(state): State<DbState>,
     Path(id): Path<u32>,
 ) -> (StatusCode, Json<TodoOut>) {
     let todos = state.todos.read().await;
@@ -106,7 +109,7 @@ pub async fn read_todo(
 }
 
 pub async fn delete_todo(
-    State(state): State<AppState>,
+    State(state): State<DbState>,
     Path(id): Path<u32>,
 ) -> (StatusCode, Json<TodoOut>) {
     let mut todos = state.todos.write().await;
@@ -145,7 +148,7 @@ pub async fn greet_with(State(state): State<AppState>, Path(name): Path<String>)
 // Lesson 6
 #[derive(Clone)]
 pub struct SharedLeftRight {
-    who: String,
+    pub who: String,
 }
 
 pub async fn extension_value(
@@ -209,7 +212,7 @@ impl FromRef<AppState> for Arc<UserDirectory> {
     }
 }
 
-struct CurrentUser {
+pub struct CurrentUser {
     name: String,
     role: &'static str,
 }
@@ -244,5 +247,127 @@ where
             name: name.to_string(),
             role,
         })
+    }
+}
+
+pub async fn whoami(user: CurrentUser) -> String {
+    let article = if user.role.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{} is {} {}\n", user.name, article, user.role)
+}
+
+// porque este router lleva AppState?
+pub fn admin_routes() -> Router<AppState> {
+    Router::new().route("/admin/summary", get(admin_summary))
+}
+
+pub async fn admin_summary(State(state): State<AppState>, user: CurrentUser) -> Response {
+    if user.role != "admin" {
+        return (StatusCode::FORBIDDEN, "admins only\n").into_response();
+    }
+
+    let todos = state.todos.todos.read().await.len();
+    let hits = state.hits.load(Ordering::Relaxed);
+    Json(serde_json::json!({
+        "todos": todos,
+        "hits": hits,
+        "app": state.config.app_name
+    }))
+    .into_response()
+}
+
+// Exercise 1
+pub async fn reset_counter(State(state): State<AppState>) -> Response {
+    let mut counter = state.counter.lock().expect("counter lock recovered");
+    *counter = 0;
+    Json(serde_json::json!({
+        "note": "counter has been restored"
+    }))
+    .into_response()
+}
+// End of exercise 1
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{build_app, config::production_state};
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    struct FrozenClock;
+    impl Clock for FrozenClock {
+        fn now_epoch(&self) -> u64 {
+            1_700_000_000
+        }
+    }
+
+    async fn body_text(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn frozen_clock_is_visible_to_handlers() {
+        let mut state = production_state();
+        state.clock = Arc::new(FrozenClock);
+        let response = build_app(state)
+            .oneshot(Request::get("/now").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(body_text(response).await, r#"{"timestamp":1700000000}"#);
+    }
+
+    #[tokio::test]
+    async fn counter_increments() {
+        let app = build_app(production_state());
+        let first = app
+            .clone()
+            .oneshot(Request::post("/counter").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(body_text(first).await, "1");
+        let second = app
+            .oneshot(Request::post("/counter").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(body_text(second).await, "2");
+    }
+
+    #[tokio::test]
+    async fn current_user_extractor_checks_header_and_role() {
+        let app = build_app(production_state());
+        let anonymous = app
+            .clone()
+            .oneshot(Request::get("/whoami").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+        let reader = app
+            .clone()
+            .oneshot(
+                Request::get("/admin/summary")
+                    .header("x-user", "ravi")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reader.status(), StatusCode::FORBIDDEN);
+        let admin = app
+            .oneshot(
+                Request::get("/admin/summary")
+                    .header("x-user", "asha")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(admin.status(), StatusCode::OK);
     }
 }

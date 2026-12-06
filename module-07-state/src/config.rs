@@ -1,3 +1,4 @@
+use axum::extract::FromRef;
 use std::collections::HashMap;
 use std::sync::{Arc, atomic::AtomicU64};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +10,31 @@ pub struct Config {
     pub max_todos: u32,
 }
 
+#[derive(Clone)]
+pub struct AppState {
+    pub counter: Arc<std::sync::Mutex<u64>>,
+    pub todos: DbState,
+    pub config: Config,
+    pub greeter: Arc<dyn Greeter>,
+    pub hits: Arc<AtomicU64>,
+    pub clock: Arc<dyn Clock>,
+    pub journal: Arc<tokio::sync::Mutex<Vec<String>>>,
+    pub greeters: Arc<HashMap<&'static str, Arc<dyn Greeter>>>,
+    pub users: Arc<UserDirectory>,
+}
+
+// Exercise 2
+#[derive(Clone)]
+pub struct DbState {
+    pub todos: Arc<RwLock<HashMap<u32, String>>>,
+}
+
+impl FromRef<AppState> for DbState {
+    fn from_ref(state: &AppState) -> Self {
+        state.todos.clone()
+    }
+}
+// End of Exercise 2
 pub trait Greeter: Send + Sync {
     fn greet(&self, name: &str) -> String;
 }
@@ -35,19 +61,6 @@ impl Greeter for SpanishGreeter {
     }
 }
 
-#[derive(Clone)]
-pub struct AppState {
-    pub counter: Arc<std::sync::Mutex<u64>>,
-    pub todos: Arc<RwLock<HashMap<u32, String>>>,
-    pub config: Config,
-    pub greeter: Arc<dyn Greeter>,
-    pub hits: Arc<AtomicU64>,
-    pub clock: Arc<dyn Clock>,
-    pub journal: Arc<tokio::sync::Mutex<Vec<String>>>,
-    pub greeters: Arc<HashMap<&'static str, Arc<dyn Greeter>>>,
-    pub users: Arc<UserDirectory>,
-}
-
 pub fn production_state() -> AppState {
     let mut greeters: HashMap<&'static str, Arc<dyn Greeter>> = HashMap::new();
     greeters.insert("en", Arc::new(EnglishGreeter));
@@ -56,10 +69,12 @@ pub fn production_state() -> AppState {
 
     AppState {
         counter: Arc::new(std::sync::Mutex::new(0u64)),
-        todos: Arc::new(RwLock::new(HashMap::from([
-            (1, "read the module".to_string()),
-            (2, "un the curl commands".to_string()),
-        ]))),
+        todos: DbState {
+            todos: Arc::new(RwLock::new(HashMap::from([
+                (1, "read the module".to_string()),
+                (2, "un the curl commands".to_string()),
+            ]))),
+        },
         config: Config {
             app_name: "axum-course",
             max_todos: 3,
@@ -69,7 +84,7 @@ pub fn production_state() -> AppState {
         clock: Arc::new(SystemClock),
         journal: Arc::new(tokio::sync::Mutex::new(Vec::new())),
         greeters: Arc::new(greeters),
-        users: Arc::new(UserDirectory::Demo),
+        users: Arc::new(UserDirectory::demo()),
     }
 }
 
