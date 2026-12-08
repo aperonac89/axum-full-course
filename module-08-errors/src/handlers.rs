@@ -3,7 +3,7 @@ use anyhow::Context;
 use axum::{
     BoxError,
     extract::{
-        FromRequest, Path, Query, Request,
+        FromRequest, Path, Query, Request, State,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
     http::{StatusCode, Uri},
@@ -13,6 +13,8 @@ use axum::{
 use axum_extra::extract::WithRejection;
 use serde::Deserialize;
 use std::any::Any;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub async fn dashboard() -> Json<serde_json::Value> {
     Json(serde_json::json!({
@@ -357,6 +359,29 @@ pub async fn custom_body(ApiJson(body): ApiJson<CustomBody>) -> Json<serde_json:
     Json(serde_json::json!({"hello": body.name}))
 }
 // END of lesson 9
+//
+// SART of ex 1
+#[derive(Clone)]
+pub struct AppState {
+    pub counter: Arc<AtomicUsize>,
+}
+
+pub fn state() -> AppState {
+    AppState {
+        counter: Arc::new(AtomicUsize::new(0)),
+    }
+}
+pub async fn counter(State(state): State<AppState>) -> Result<Json<usize>, (StatusCode, String)> {
+    if state.counter.load(Ordering::Relaxed) == 2 {
+        Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "Not possible to call this endpoint more than twice".to_string(),
+        ))
+    } else {
+        Ok(Json(state.counter.fetch_add(1, Ordering::Relaxed) + 1))
+    }
+}
+// END of ex 1
 
 #[cfg(test)]
 mod tests {

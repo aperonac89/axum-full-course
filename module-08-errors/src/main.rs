@@ -45,6 +45,8 @@ async fn main() {
                 .layer(tower::timeout::TimeoutLayer::new(Duration::from_secs(1)))
                 .layer(HandleErrorLayer::new(handlers::timeout_problem)),
         )
+        // Exercise 1
+        .route("/counter", get(counter))
         // // Lesson 5: ANY unmatched path answers as a problem JSON, from the
         // // same error conversion by returning AppError from the fallback.
         .fallback(handlers::global_not_found)
@@ -54,7 +56,8 @@ async fn main() {
         // // The logger must see responses produced by the panic catcher, so the
         // // catcher is added FIRST (inner) and the logger after it (outer).
         .layer(CatchPanicLayer::custom(handlers::panic_to_problem))
-        .layer(middleware::from_fn(handlers::log_errors));
+        .layer(middleware::from_fn(handlers::log_errors))
+        .with_state(state());
 
     let port = std::env::var("AXUM_PORT")
         .ok()
