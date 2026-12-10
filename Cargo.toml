@@ -9,6 +9,7 @@ members = [
     "module-06-responses",
     "module-07-state",
     "module-08-errors",
+    "module-09-validators",
 ]
 
 [workspace.dependencies]
@@ -32,3 +33,5 @@ tower-http = "0.7"
 futures-util = "0.3"
 thiserror = "2"
 anyhow = "1"
+validator = { version = "0.21", features = ["derive"] }
+garde = { version = "0.23", features = ["derive", "email"] }
