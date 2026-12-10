@@ -1,7 +1,7 @@
 mod handlers;
 mod models;
 
-use axum::Router;
+use crate::handlers::build_app;
 
 #[tokio::main]
 async fn main() {
@@ -17,8 +17,4 @@ async fn main() {
     axum::serve(listener, build_app())
         .await
         .expect("server stopped unexpectedly");
-}
-
-fn build_app() -> Router {
-    todo!()
 }

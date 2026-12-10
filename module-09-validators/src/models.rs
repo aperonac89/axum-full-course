@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use validator::{Validate, ValidationError};
 
 #[derive(Debug, Deserialize, Serialize, Validate)]
@@ -27,7 +28,7 @@ pub struct Signup {
     pub address: Address,
 }
 
-pub fn strong_password(password: String) -> Result<(), ValidationError> {
+pub fn strong_password(password: &str) -> Result<(), ValidationError> {
     if password.len() >= 8 && password.chars().any(|c| c.is_ascii_digit()) {
         Ok(())
     } else {
