@@ -5,10 +5,12 @@ edition = "2024"
 
 [dependencies]
 axum = { workspace = true, features = ["macros"] }
+axum-extra = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 validator = { workspace = true }
 garde = { workspace = true }
 thiserror = { workspace = true }
+tower = { workspace = true }
 # anyhow = { workspace = true }
