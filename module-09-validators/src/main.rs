@@ -1,6 +1,7 @@
 mod error;
 mod handlers;
 mod models;
+mod test;
 
 use crate::handlers::build_app;
 
