@@ -706,11 +706,13 @@ name = "module-09-validators"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "axum-extra",
  "garde",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tower",
  "validator",
 ]
 
