@@ -1,6 +1,8 @@
 use axum::{
-    Router,
-    extract::Request,
+    BoxError, Router,
+    body::Body,
+    error_handling::HandleErrorLayer,
+    extract::{Path, Request},
     http::{HeaderValue, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
@@ -14,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tower::{Layer, Service, ServiceBuilder};
+use tower::{Layer, Service, ServiceBuilder, ServiceExt, limit::GlobalConcurrencyLimitLayer};
 
 pub fn build_app() -> Router {
     let logged = Router::new()
@@ -30,13 +32,13 @@ pub fn build_app() -> Router {
         // Lesson 3
         .nest("/order/router", order_router_style())
         .nest("/order/builder", order_builder_style())
-    //             // Lesson 4
-    //             .nest("/stack", stack_router())
-    //             // Lesson 5
-    //             .nest("/layer", layer_router())
-    //             .nest("/route-layer", route_layer_router())
-    //             // Lesson 6
-    //             .route("/as-service/{n}", get(as_service))
+        // Lesson 4
+        .nest("/stack", stack_router())
+        // Lesson 5
+        .nest("/layer", layer_router())
+        .nest("/route-layer", route_layer_router())
+        // Lesson 6
+        .route("/as-service/{n}", get(as_service))
 }
 
 async fn dashboard() -> Json<serde_json::Value> {
@@ -228,3 +230,208 @@ fn order_builder_style() -> Router {
     )
 }
 // END OF LESSON 3
+
+// START OF LESSON 4
+async fn slow(Path(ms): Path<u64>) -> String {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+    format!("finished after {ms} ms\n")
+}
+
+async fn handle_stack_error(error: BoxError) -> (StatusCode, String) {
+    if error.is::<tower::timeout::error::Elapsed>() {
+        (
+            StatusCode::GATEWAY_TIMEOUT,
+            "timed out: tower::timeout\n".to_string(),
+        )
+    } else if error.is::<tower::load_shed::error::Overloaded>() {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "shed: too many request in flight(tower::load_hed)\n".to_string(),
+        )
+    } else {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("unhandled service error: {error}"),
+        )
+    }
+}
+
+fn stack_router() -> Router {
+    Router::new().route("/slow/{ms}", get(slow)).layer(
+        ServiceBuilder::new()
+            .layer(HandleErrorLayer::new(handle_stack_error))
+            .load_shed()
+            .layer(GlobalConcurrencyLimitLayer::new(2))
+            .timeout(Duration::from_millis(300)),
+    )
+}
+// END OF LESSON 4
+
+// START OF LESSON 5
+fn stamp() -> tower::util::MapResponseLayer<fn(Response) -> Response> {
+    fn add_stamp(mut response: Response) -> Response {
+        response
+            .headers_mut()
+            .insert("x-stamped", HeaderValue::from_static("yes"));
+        response
+    }
+    tower::util::MapResponseLayer::new(add_stamp as fn(Response) -> Response)
+}
+
+async fn scoped_hit() -> &'static str {
+    "a matched route\n"
+}
+
+async fn scoped_fallback() -> (StatusCode, &'static str) {
+    (StatusCode::NOT_FOUND, "this routet's fallback\n")
+}
+
+fn layer_router() -> Router {
+    Router::new()
+        .route("/hit", get(scoped_hit))
+        .fallback(scoped_fallback)
+        .layer(stamp())
+}
+
+fn route_layer_router() -> Router {
+    Router::new()
+        .route("/hit", get(scoped_hit))
+        .route_layer(stamp())
+        .fallback(scoped_fallback)
+}
+// END OF LESSON 5
+
+// START OF LESSON 6
+fn inner_app() -> Router {
+    Router::new().route(
+        "/doubled/{n}",
+        get(
+            |Path(n): Path<u64>| async move { Json(serde_json::json!({"n": n, "doubled": n * 2})) },
+        ),
+    )
+}
+
+async fn as_service(Path(n): Path<u64>) -> Response {
+    let request = match Request::builder()
+        .uri(format!("/doubled/{n}"))
+        .body(Body::empty())
+    {
+        Ok(request) => request,
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+
+    match inner_app().oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+// END OF LESSON 6
+
+// TESTS
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn get_path(path: &str) -> Response {
+        build_app()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn text(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn router_layer_last_added_is_outermost() {
+        let response = get_path("/order/router").await;
+        assert_eq!(response.headers()["x-exit-order"], "A -> B -> C")
+    }
+
+    #[tokio::test]
+    async fn service_builder_first_listed_is_outermost() {
+        let response = get_path("/order/builder").await;
+        assert_eq!(response.headers()["x-exit-order"], "C -> B -> A");
+    }
+
+    #[tokio::test]
+    async fn hand_written_layer_stamps_response() {
+        let response = get_path("/logged/hello").await;
+        assert_eq!(response.headers()["x-log-label"], "log-layer")
+    }
+
+    #[tokio::test]
+    async fn hand_written_service_answer() {
+        let response = get_path("/raw-service").await;
+        assert!(text(response).await.contains("/raw-service"));
+    }
+
+    #[tokio::test]
+    async fn timeout_become_504() {
+        let response = get_path("/stack/slow/1000").await;
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        let response = get_path("/stack/slow/10").await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn load_shed_reject_request_beyond_the_currency_limit() {
+        let app = build_app();
+        let mut tasks = Vec::new();
+        for _ in 0..6 {
+            let app = app.clone();
+            tasks.push(tokio::spawn(async move {
+                let request = Request::get("/stack/slow/90").body(Body::empty()).unwrap();
+                app.oneshot(request).await.unwrap().status()
+            }));
+        }
+
+        let mut statuses = Vec::new();
+        for task in tasks {
+            statuses.push(task.await.unwrap());
+        }
+
+        let ok = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+        let err = statuses
+            .iter()
+            .filter(|s| **s == StatusCode::SERVICE_UNAVAILABLE)
+            .count();
+        assert_eq!(ok, 2);
+        assert_eq!(err, 4);
+    }
+
+    #[tokio::main]
+    async fn route_layer_skips_the_fallback_but_layer_does_not() {
+        assert!(
+            get_path("/layer/hit")
+                .await
+                .headers()
+                .contains_key("x-stamped")
+        );
+        assert!(
+            get_path("/layer/missing")
+                .await
+                .headers()
+                .contains_key("x-stamped")
+        );
+        assert!(
+            get_path("/route-layer/hit")
+                .await
+                .headers()
+                .contains_key("x-stamped")
+        );
+        let miss = get_path("/route-layer/missing").await;
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+        assert!(!miss.headers().contains_key("x-stamped"));
+    }
+
+    #[tokio::test]
+    async fn router_is_a_service() {
+        let response = get_path("/as-service/21").await;
+        assert!(text(response).await.contains("\"doubled\":42"));
+    }
+}
